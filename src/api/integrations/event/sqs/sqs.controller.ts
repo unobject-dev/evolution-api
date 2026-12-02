@@ -23,15 +23,22 @@ export class SqsController extends EventController implements EventControllerInt
 
     const awsConfig = configService.get<Sqs>('SQS');
 
-    this.sqs = new SQS({
-      credentials: {
-        accessKeyId: awsConfig.ACCESS_KEY_ID,
-        secretAccessKey: awsConfig.SECRET_ACCESS_KEY,
-      },
+    if (awsConfig.DEV_QUEUE_URL) {
+      this.sqs = new SQS({
+        endpoint: awsConfig.DEV_QUEUE_URL,
+        region: awsConfig.REGION,
+        credentials: {
+          accessKeyId: awsConfig.ACCESS_KEY_ID || 'local',
+          secretAccessKey: awsConfig.SECRET_ACCESS_KEY || 'local',
+        },
+      });
+    } else {
+      this.sqs = new SQS({
+        credentials: { accessKeyId: awsConfig.ACCESS_KEY_ID, secretAccessKey: awsConfig.SECRET_ACCESS_KEY },
 
-      region: awsConfig.REGION,
-    });
-
+        region: awsConfig.REGION,
+      });
+    }
     this.logger.info('SQS initialized');
 
     const sqsConfig = configService.get<Sqs>('SQS');
@@ -62,16 +69,9 @@ export class SqsController extends EventController implements EventControllerInt
       }
     }
 
-    await this.saveQueues(instanceName, data[this.name].events, data[this.name]?.enabled);
-
     const payload: any = {
-      where: {
-        instanceId: this.monitor.waInstances[instanceName].instanceId,
-      },
-      update: {
-        enabled: data[this.name]?.enabled,
-        events: data[this.name].events,
-      },
+      where: { instanceId: this.monitor.waInstances[instanceName].instanceId },
+      update: { enabled: data[this.name]?.enabled, events: data[this.name].events },
       create: {
         enabled: data[this.name]?.enabled,
         events: data[this.name].events,
@@ -168,14 +168,11 @@ export class SqsController extends EventController implements EventControllerInt
         const messageGroupId = sqsConfig.GLOBAL_ENABLED
           ? `${serverConfig.NAME}-${eventFormatted}-${instanceName}`
           : 'evolution';
-        const isGlobalEnabled = sqsConfig.GLOBAL_ENABLED;
         const params = {
           MessageBody: JSON.stringify(message),
           MessageGroupId: messageGroupId,
           QueueUrl: sqsUrl,
-          ...(!isGlobalEnabled && {
-            MessageDeduplicationId: `${instanceName}_${eventFormatted}_${Date.now()}`,
-          }),
+          MessageDeduplicationId: `${instanceName}_${eventFormatted}_${Date.now()}`,
         };
 
         this.sqs.sendMessage(params, (err) => {
